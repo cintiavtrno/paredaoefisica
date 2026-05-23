@@ -1,0 +1,593 @@
+<h2 class="sr-only">Ensaio interativo: descida por uma favela isométrica até encontrar um paredão. Role para baixo para descer o morro. Textos sobre a física do som aparecem ao longo do caminho.</h2>
+
+<style>
+.fv { font-family: var(--font-sans); }
+.fv-hint {
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  padding: 8px 0 10px;
+}
+.fv-wrap {
+  position: relative;
+  height: 700px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-radius: var(--border-radius-lg);
+  background: #15182a;
+  scroll-behavior: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.fv-track { position: relative; width: 100%; height: 5200px; }
+.fv-stage {
+  position: sticky;
+  position: -webkit-sticky;
+  top: 0;
+  height: 700px;
+  width: 100%;
+  overflow: hidden;
+}
+.fv-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.fv-overlay {
+  position: absolute; inset: 0;
+  pointer-events: none;
+  display: flex; align-items: center; justify-content: center;
+  padding: 0 24px;
+}
+.fv-card {
+  width: 100%; max-width: 460px;
+  text-align: center;
+  opacity: 0; transform: translateY(10px);
+  transition: opacity 0.45s ease, transform 0.45s ease;
+}
+.fv-card.show { opacity: 1; transform: translateY(0); }
+.fv-card .num {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.28em;
+  color: #f4c430;
+  display: block;
+  margin-bottom: 14px;
+  text-transform: uppercase;
+}
+.fv-card h3 {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  font-size: 22px;
+  color: #fff;
+  margin: 0 0 0.55rem;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-shadow: 0 2px 14px rgba(0,0,0,0.85);
+}
+.fv-card p {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 16px;
+  line-height: 1.55;
+  color: #f5ede0;
+  margin: 0;
+  text-shadow: 0 2px 10px rgba(0,0,0,0.8);
+}
+.fv-bar {
+  position: absolute;
+  right: 10px; top: 14%;
+  width: 3px; height: 72%;
+  background: rgba(255,255,255,0.08);
+  border-radius: 2px;
+}
+.fv-bar-in {
+  width: 100%; height: 0%;
+  background: #f4c430;
+  border-radius: 2px;
+}
+.fv-marker {
+  position: absolute;
+  left: -3px;
+  width: 9px; height: 9px;
+  border-radius: 50%;
+  background: #f4c430;
+  box-shadow: 0 0 0 3px rgba(244,196,48,0.15);
+}
+</style>
+
+<div class="fv">
+<div class="fv-hint">↓ role pra dentro do morro</div>
+<div class="fv-wrap" id="fv-wrap">
+  <div class="fv-track">
+    <div class="fv-stage">
+      <svg id="fv-svg" class="fv-svg" viewBox="0 0 800 700" preserveAspectRatio="xMidYMid slice"></svg>
+      <div class="fv-overlay">
+        <div class="fv-card" id="fv-card">
+          <span class="num"></span>
+          <h3></h3>
+          <p></p>
+        </div>
+      </div>
+      <div class="fv-bar"><div class="fv-bar-in" id="fv-bar"></div><div class="fv-marker" id="fv-marker"></div></div>
+    </div>
+  </div>
+</div>
+</div>
+
+<script>
+(function(){
+  var NS = 'http://www.w3.org/2000/svg';
+  var svg = document.getElementById('fv-svg');
+  var wrap = document.getElementById('fv-wrap');
+  var card = document.getElementById('fv-card');
+  var cardNum = card.querySelector('.num');
+  var cardH3 = card.querySelector('h3');
+  var cardP = card.querySelector('p');
+  var bar = document.getElementById('fv-bar');
+  var marker = document.getElementById('fv-marker');
+
+  var W = 800;
+  var H = 5400;
+  var STAGE_H = 700;
+
+  function el(name, attrs, parent){
+    var n = document.createElementNS(NS, name);
+    if (attrs) for (var k in attrs) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function poly(pts, fill, parent, extra){
+    var p = el('polygon', {fill: fill}, parent);
+    p.setAttribute('points', pts.map(function(pt){ return pt[0].toFixed(1)+','+pt[1].toFixed(1); }).join(' '));
+    if (extra) for (var k in extra) p.setAttribute(k, extra[k]);
+    return p;
+  }
+  function mulberry32(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; var t=Math.imul(a^a>>>15, 1|a); t=t+Math.imul(t^t>>>7, 61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+  var rng = mulberry32(11);
+
+  // ===== DEFS =====
+  var defs = el('defs', {}, svg);
+  var sky = el('linearGradient', {id:'fv-sky', x1:0, y1:0, x2:0, y2:1}, defs);
+  el('stop', {offset:0, 'stop-color':'#0d0f22'}, sky);
+  el('stop', {offset:0.6, 'stop-color':'#1f1832'}, sky);
+  el('stop', {offset:1, 'stop-color':'#3a2438'}, sky);
+  var ground = el('linearGradient', {id:'fv-grd', x1:0, y1:0, x2:0, y2:1}, defs);
+  el('stop', {offset:0, 'stop-color':'#3a2438'}, ground);
+  el('stop', {offset:0.4, 'stop-color':'#2c1c30'}, ground);
+  el('stop', {offset:0.85, 'stop-color':'#3a2620'}, ground);
+  el('stop', {offset:1, 'stop-color':'#6a4530'}, ground);
+  var glow = el('radialGradient', {id:'fv-glow', cx:0.5, cy:0.5, r:0.6}, defs);
+  el('stop', {offset:0, 'stop-color':'#f4c430', 'stop-opacity':0.45}, glow);
+  el('stop', {offset:1, 'stop-color':'#f4c430', 'stop-opacity':0}, glow);
+
+  // ===== SKY + GROUND BG =====
+  el('rect', {x:0, y:0, width:W, height:1300, fill:'url(#fv-sky)'}, svg);
+  el('rect', {x:0, y:1300, width:W, height:H-1300, fill:'url(#fv-grd)'}, svg);
+
+  // Stars
+  for (var i=0; i<100; i++){
+    var sx = rng()*W, sy = rng()*1100, sr = 0.4 + rng()*1.4;
+    el('circle', {cx:sx, cy:sy, r:sr, fill:'#f5ede0', opacity:(0.35+rng()*0.55).toFixed(2)}, svg);
+  }
+  // Moon
+  el('circle', {cx:640, cy:120, r:40, fill:'#f0e6c8'}, svg);
+  el('circle', {cx:626, cy:108, r:32, fill:'#1f1832'}, svg);
+
+  // Distant hill silhouette (parallax-feeling background)
+  el('path', {
+    d: 'M 0 540 Q 80 460 160 490 T 320 470 T 460 500 T 600 460 T 800 480 L 800 700 L 0 700 Z',
+    fill: '#1a1024', opacity: 0.85
+  }, svg);
+  // far city lights
+  for (var i=0; i<45; i++){
+    var fx = rng()*W, fy = 480 + rng()*90;
+    el('rect', {x:fx, y:fy, width:1.5, height:2, fill:'#f4c430', opacity:(0.4+rng()*0.6).toFixed(2)}, svg);
+  }
+
+  // Paredão glow at bottom
+  el('rect', {x:0, y:4400, width:W, height:1000, fill:'url(#fv-glow)'}, svg);
+
+  // ===== STAIR PATH (waypoints) =====
+  var pathPts = [
+    {x:400, y:560},
+    {x:330, y:820},
+    {x:480, y:1080},
+    {x:280, y:1380},
+    {x:460, y:1660},
+    {x:320, y:1950},
+    {x:510, y:2250},
+    {x:300, y:2540},
+    {x:490, y:2820},
+    {x:330, y:3100},
+    {x:470, y:3380},
+    {x:360, y:3680},
+    {x:440, y:3950},
+    {x:380, y:4220},
+    {x:400, y:4500},
+    {x:400, y:4900}
+  ];
+  function pathXAt(y){
+    if (y <= pathPts[0].y) return pathPts[0].x;
+    for (var i=0; i<pathPts.length-1; i++){
+      var a = pathPts[i], b = pathPts[i+1];
+      if (y >= a.y && y <= b.y){
+        var t = (y - a.y) / (b.y - a.y);
+        return a.x + (b.x - a.x) * t;
+      }
+    }
+    return pathPts[pathPts.length-1].x;
+  }
+
+  // ===== Build painter's-algorithm item list =====
+  var items = [];
+
+  // Path segments (subdivided for proper z-order)
+  for (var i=0; i<pathPts.length-1; i++){
+    var a = pathPts[i], b = pathPts[i+1];
+    var dy = b.y - a.y;
+    var chunks = Math.max(2, Math.ceil(dy / 28));
+    for (var s=0; s<chunks; s++){
+      var t1 = s/chunks, t2 = (s+1)/chunks;
+      var p1 = {x: a.x + (b.x-a.x)*t1, y: a.y + (b.y-a.y)*t1};
+      var p2 = {x: a.x + (b.x-a.x)*t2, y: a.y + (b.y-a.y)*t2};
+      items.push({type:'pathseg', a:p1, b:p2, y:(p1.y+p2.y)/2});
+    }
+  }
+
+  // House palette (warm peripheral colors)
+  var palette = [
+    {a:'#9a4a30', b:'#c46a4a', r:'#4a1810'},
+    {a:'#a8633a', b:'#cc8554', r:'#5a2c1a'},
+    {a:'#b0904a', b:'#d4b870', r:'#6a4828'},
+    {a:'#8a4838', b:'#aa6450', r:'#4a1a12'},
+    {a:'#8a7848', b:'#a89060', r:'#4a3a20'},
+    {a:'#6a6480', b:'#8884a0', r:'#3a3a4a'},
+    {a:'#8a5a48', b:'#a8745c', r:'#4a2818'},
+    {a:'#aa8848', b:'#caa868', r:'#5a3e20'},
+    {a:'#6a7858', b:'#88967a', r:'#3a4838'}
+  ];
+
+  // Houses
+  for (var i=0; i<140; i++){
+    var cy = 580 + rng() * 4200;
+    var side = rng() < 0.5 ? -1 : 1;
+    var off = 65 + rng() * 290;
+    var cx = pathXAt(cy) + side * off;
+    if (cx < 40 || cx > 760) continue;
+    var w = 38 + rng() * 30;
+    var h = 48 + rng() * 80;
+    if (Math.abs(cx - pathXAt(cy)) < 60) continue;
+    // skip houses near the very bottom (paredão zone)
+    if (cy > 4700) continue;
+    var p = palette[Math.floor(rng() * palette.length)];
+    items.push({type:'house', cx:cx, cy:cy, w:w, h:h, wa:p.a, wb:p.b, rf:p.r, lit:rng()<0.55, y:cy});
+  }
+
+  // Trees and posts
+  for (var i=0; i<25; i++){
+    var cy = 700 + rng() * 4000;
+    var side = rng() < 0.5 ? -1 : 1;
+    var cx = pathXAt(cy) + side * (45 + rng() * 280);
+    if (cx < 30 || cx > 770) continue;
+    if (Math.abs(cx - pathXAt(cy)) < 45) continue;
+    items.push({type:'tree', cx:cx, cy:cy, h:24 + rng()*16, y:cy + 5});
+  }
+  for (var i=0; i<14; i++){
+    var cy = 800 + rng() * 3800;
+    var side = rng() < 0.5 ? -1 : 1;
+    var cx = pathXAt(cy) + side * (32 + rng()*18);
+    items.push({type:'post', cx:cx, cy:cy, y:cy + 2});
+  }
+
+  // Water tanks on some houses (visual flavor)
+  for (var i=0; i<18; i++){
+    var cy = 700 + rng() * 3900;
+    var side = rng() < 0.5 ? -1 : 1;
+    var cx = pathXAt(cy) + side * (90 + rng()*200);
+    items.push({type:'tank', cx:cx, cy:cy - 70 - rng()*40, y:cy - 60});
+  }
+
+  // Paredão (the climax)
+  items.push({type:'paredao', cx:400, cy:5050, y:5050});
+
+  // People around the paredão (dancing crowd)
+  for (var i=0; i<28; i++){
+    var ang = -1.4 + rng() * 2.8;
+    var r = 110 + rng() * 130;
+    var px = 400 + Math.cos(ang) * r;
+    var py = 5080 + Math.abs(Math.sin(ang)) * r * 0.55 + (rng()-0.5)*40;
+    var palP = ['#d83b2f','#f4c430','#3a8a6c','#2d4a8a','#e9a09a','#c97a48','#d4885f','#a07060'];
+    items.push({type:'person', cx:px, cy:py, color:palP[Math.floor(rng()*palP.length)], y:py});
+  }
+
+  // Sort by y
+  items.sort(function(a,b){ return a.y - b.y; });
+
+  var worldG = el('g', {}, svg);
+
+  // ===== drawing functions =====
+  function drawPathSeg(it, g){
+    el('line', {x1:it.a.x, y1:it.a.y, x2:it.b.x, y2:it.b.y, stroke:'#1a1410', 'stroke-width':56, 'stroke-linecap':'round'}, g);
+    el('line', {x1:it.a.x, y1:it.a.y, x2:it.b.x, y2:it.b.y, stroke:'#b8a070', 'stroke-width':48, 'stroke-linecap':'butt'}, g);
+    var dx = it.b.x - it.a.x, dy = it.b.y - it.a.y;
+    var len = Math.sqrt(dx*dx + dy*dy);
+    if (len > 4){
+      var nx = -dy/len, ny = dx/len;
+      var cx = (it.a.x + it.b.x)/2, cy = (it.a.y + it.b.y)/2;
+      el('line', {x1:cx + nx*22, y1:cy + ny*22, x2:cx - nx*22, y2:cy - ny*22, stroke:'#6a5840', 'stroke-width':1.3, opacity:0.8}, g);
+    }
+  }
+
+  function isoWindowR(g, cx, cy, w, h, u1, u2, v1, v2, color){
+    var ww = w*0.866, wh = w*0.5;
+    function pt(u,v){ return [cx + u*ww, cy + wh - u*wh - v*h]; }
+    poly([pt(u1,v1), pt(u2,v1), pt(u2,v2), pt(u1,v2)], color, g);
+  }
+  function isoWindowL(g, cx, cy, w, h, u1, u2, v1, v2, color){
+    var ww = w*0.866, wh = w*0.5;
+    function pt(u,v){ return [cx - ww + u*ww, cy + u*wh - v*h]; }
+    poly([pt(u1,v1), pt(u2,v1), pt(u2,v2), pt(u1,v2)], color, g);
+  }
+
+  function drawHouse(it, g){
+    var cx=it.cx, cy=it.cy, w=it.w, h=it.h;
+    var ww = w*0.866, wh = w*0.5;
+    // shadow under house
+    poly([[cx-ww*1.05, cy+1], [cx, cy+wh*1.1+1], [cx+ww*1.05, cy+1], [cx, cy-wh*1.1+1]], '#0a0612', g, {opacity:0.4});
+    // front-left
+    poly([[cx-ww,cy],[cx,cy+wh],[cx,cy+wh-h],[cx-ww,cy-h]], it.wa, g);
+    // front-right
+    poly([[cx,cy+wh],[cx+ww,cy],[cx+ww,cy-h],[cx,cy+wh-h]], it.wb, g);
+    // roof
+    poly([[cx,cy-wh-h],[cx+ww,cy-h],[cx,cy+wh-h],[cx-ww,cy-h]], it.rf, g);
+    // roof edge highlight
+    poly([[cx,cy-wh-h],[cx+ww,cy-h],[cx+ww,cy-h+2],[cx,cy-wh-h+2]], '#1a0a06', g, {opacity:0.5});
+    poly([[cx,cy-wh-h],[cx-ww,cy-h],[cx-ww,cy-h+2],[cx,cy-wh-h+2]], '#1a0a06', g, {opacity:0.5});
+    // door
+    if (rng() < 0.4){
+      isoWindowR(g, cx, cy, w, h, 0.6, 0.85, 0.55, 0.95, '#1a0a08');
+    }
+    // window front-right
+    isoWindowR(g, cx, cy, w, h, 0.18, 0.42, 0.18, 0.42, it.lit ? '#f4c430' : '#1a0a08');
+    // window front-left
+    if (rng() < 0.7){
+      isoWindowL(g, cx, cy, w, h, 0.32, 0.62, 0.22, 0.5, it.lit && rng()<0.7 ? '#f4c430' : '#1a0a08');
+    }
+  }
+
+  function drawTree(it, g){
+    var cx=it.cx, cy=it.cy, h=it.h;
+    el('rect', {x:cx-1.5, y:cy-h*0.4, width:3, height:h*0.4, fill:'#2a1a12'}, g);
+    el('ellipse', {cx:cx, cy:cy-h*0.5, rx:h*0.4, ry:h*0.45, fill:'#3a5430'}, g);
+    el('ellipse', {cx:cx - h*0.18, cy:cy-h*0.7, rx:h*0.3, ry:h*0.32, fill:'#4a6a3e'}, g);
+  }
+
+  function drawPost(it, g){
+    var cx=it.cx, cy=it.cy;
+    el('rect', {x:cx-1, y:cy-46, width:2, height:46, fill:'#1a1410'}, g);
+    el('line', {x1:cx-8, y1:cy-42, x2:cx+8, y2:cy-42, stroke:'#1a1410', 'stroke-width':1.2}, g);
+    el('rect', {x:cx-1, y:cy-50, width:2, height:4, fill:'#1a1410'}, g);
+  }
+
+  function drawTank(it, g){
+    var cx=it.cx, cy=it.cy;
+    // simple iso cylinder
+    el('ellipse', {cx:cx, cy:cy, rx:10, ry:5, fill:'#3a4a52'}, g);
+    el('rect', {x:cx-10, y:cy, width:20, height:14, fill:'#5a6a72'}, g);
+    el('ellipse', {cx:cx, cy:cy+14, rx:10, ry:5, fill:'#2a3a42'}, g);
+    el('ellipse', {cx:cx, cy:cy, rx:10, ry:5, fill:'#5a6a72'}, g);
+    el('ellipse', {cx:cx, cy:cy-1, rx:7, ry:3, fill:'#1a1812'}, g);
+  }
+
+  function drawPerson(it, g){
+    var cx = it.cx, cy = it.cy;
+    el('ellipse', {cx:cx, cy:cy+1, rx:5, ry:1.6, fill:'#0a0612', opacity:0.45}, g);
+    el('rect', {x:cx-1.4, y:cy-3, width:1.2, height:5, fill:'#1a0a06'}, g);
+    el('rect', {x:cx+0.2, y:cy-3, width:1.2, height:5, fill:'#1a0a06'}, g);
+    el('rect', {x:cx-2.5, y:cy-10, width:5, height:7, fill:it.color}, g);
+    el('circle', {cx:cx, cy:cy-12, r:2.2, fill:'#6a3a20'}, g);
+  }
+
+  function drawParedao(it, g){
+    var cx = it.cx, cy = it.cy;
+    var w = 220, h = 240;
+    var ww = w*0.866, wh = w*0.5;
+    // carreta base
+    var baseH = 28;
+    poly([[cx-ww,cy+baseH],[cx,cy+wh+baseH],[cx+ww,cy+baseH],[cx,cy-wh+baseH]], '#0a0612', g);
+    poly([[cx-ww,cy],[cx,cy+wh],[cx,cy+wh+baseH],[cx-ww,cy+baseH]], '#1a0a08', g);
+    poly([[cx,cy+wh],[cx+ww,cy],[cx+ww,cy+baseH],[cx,cy+wh+baseH]], '#2a1410', g);
+    // wheels
+    el('circle', {cx:cx-ww*0.6, cy:cy+baseH+22, r:14, fill:'#0a0612'}, g);
+    el('circle', {cx:cx-ww*0.6, cy:cy+baseH+22, r:8, fill:'#3a2a20'}, g);
+    el('circle', {cx:cx+ww*0.6, cy:cy+baseH+22, r:14, fill:'#0a0612'}, g);
+    el('circle', {cx:cx+ww*0.6, cy:cy+baseH+22, r:8, fill:'#3a2a20'}, g);
+    el('circle', {cx:cx, cy:cy+wh+baseH+18, r:14, fill:'#0a0612'}, g);
+    el('circle', {cx:cx, cy:cy+wh+baseH+18, r:8, fill:'#3a2a20'}, g);
+
+    // wall front-left (the SPEAKER WALL — primary)
+    poly([[cx-ww,cy],[cx,cy+wh],[cx,cy+wh-h],[cx-ww,cy-h]], '#2a1816', g);
+    // wall front-right
+    poly([[cx,cy+wh],[cx+ww,cy],[cx+ww,cy-h],[cx,cy+wh-h]], '#3a2018', g);
+    // top
+    poly([[cx,cy-wh-h],[cx+ww,cy-h],[cx,cy+wh-h],[cx-ww,cy-h]], '#1a0a08', g);
+    // top edge highlight
+    poly([[cx,cy-wh-h],[cx+ww,cy-h],[cx+ww,cy-h+3],[cx,cy-wh-h+3]], '#5a3024', g, {opacity:0.7});
+    poly([[cx,cy-wh-h],[cx-ww,cy-h],[cx-ww,cy-h+3],[cx,cy-wh-h+3]], '#5a3024', g, {opacity:0.7});
+
+    // letreiro at top — yellow LED bar
+    function speakerL(u, v, big){
+      // on front-left face: L=(cx-ww,cy), B=(cx,cy+wh), Bp=(cx,cy+wh-h), Lp=(cx-ww,cy-h)
+      // u: L→B direction (along the wall horizontally), v: L→Lp (along the wall vertically)
+      var ww2 = w*0.866, wh2 = w*0.5;
+      function ptL(u,v){ return [cx - ww2 + u*ww2, cy - u*wh2 - v*h + u*wh2 + 0]; }
+      // Actually: L→B vector = (ww, wh); L→Lp vector = (0, -h)
+      // So point(u,v) = L + u*(ww,wh) + v*(0,-h)
+      //   = (cx-ww + u*ww, cy + u*wh - v*h)
+      function p(u,v){ return [cx - ww + u*ww, cy + u*wh - v*h]; }
+      var size = big ? 0.075 : 0.06;
+      // ellipse approximation: outer ring + inner cone
+      var cxs = (p(u, v)[0] + p(u+size, v)[0] + p(u+size, v+size)[0] + p(u, v+size)[0]) / 4;
+      var cys = (p(u, v)[1] + p(u+size, v)[1] + p(u+size, v+size)[1] + p(u, v+size)[1]) / 4;
+      var rx = big ? 14 : 11;
+      var ry = big ? 10 : 8;
+      el('ellipse', {cx:cxs, cy:cys, rx:rx, ry:ry, fill:'#0a0612'}, g);
+      el('ellipse', {cx:cxs, cy:cys, rx:rx-2, ry:ry-2, fill:big?'#2d4a8a':'#3a3a50'}, g);
+      el('ellipse', {cx:cxs, cy:cys, rx:rx*0.45, ry:ry*0.45, fill:big?'#d83b2f':'#1a1014'}, g);
+    }
+    // letterboard at top of front-left
+    function p(u,v){ return [cx - ww + u*ww, cy + u*wh - v*h]; }
+    poly([p(0.05,0.05), p(0.95,0.05), p(0.95,0.15), p(0.05,0.15)], '#0a0612', g);
+    // P A R E D Ã O dots
+    for (var k=0;k<14;k++){
+      var u = 0.1 + k*0.058;
+      var pp = p(u + 0.025, 0.1);
+      el('circle', {cx:pp[0], cy:pp[1], r:1.6, fill:'#f4c430', opacity:0.85+rng()*0.15}, g);
+    }
+    // Speakers grid
+    var rows = [{v:0.22, count:5, big:false},
+                {v:0.40, count:3, big:true},
+                {v:0.60, count:3, big:true},
+                {v:0.82, count:4, big:false}];
+    for (var ri=0; ri<rows.length; ri++){
+      var row = rows[ri];
+      for (var ci=0; ci<row.count; ci++){
+        var u = 0.1 + (ci + 0.5) * (0.8 / row.count) - (row.big? 0.04 : 0.03);
+        speakerL(u, row.v, row.big);
+      }
+    }
+    // neon trim
+    el('rect', {x:cx-ww-1, y:cy-h, width:2, height:h, fill:'#d83b2f', opacity:0.7}, g);
+    // sound waves emanating
+    for (var wv=0; wv<3; wv++){
+      var anim = el('circle', {cx:cx, cy:cy-h*0.5, r:30+wv*40, fill:'none', stroke:'#f4c430', 'stroke-width':1.5, opacity:0.6-wv*0.18}, g);
+    }
+  }
+
+  // draw items in order
+  items.forEach(function(it){
+    if (it.type === 'pathseg') drawPathSeg(it, worldG);
+    else if (it.type === 'house') drawHouse(it, worldG);
+    else if (it.type === 'tree') drawTree(it, worldG);
+    else if (it.type === 'post') drawPost(it, worldG);
+    else if (it.type === 'tank') drawTank(it, worldG);
+    else if (it.type === 'person') drawPerson(it, worldG);
+    else if (it.type === 'paredao') drawParedao(it, worldG);
+  });
+
+  // animated waves from paredão (radial pulses)
+  var waveG = el('g', {}, svg);
+  function addPulse(delay){
+    var c = el('circle', {cx:400, cy:4960, r:30, fill:'none', stroke:'#f4c430', 'stroke-width':1.5, opacity:0.6}, waveG);
+    var anim = el('animate', {attributeName:'r', from:30, to:340, dur:'3.4s', begin:delay+'s', repeatCount:'indefinite'}, c);
+    var anim2 = el('animate', {attributeName:'opacity', from:0.7, to:0, dur:'3.4s', begin:delay+'s', repeatCount:'indefinite'}, c);
+  }
+  addPulse(0); addPulse(1.1); addPulse(2.2);
+
+  // ===== Character (drawn last, always on top) =====
+  var charG = el('g', {id:'fv-char'}, svg);
+  // shadow
+  el('ellipse', {cx:0, cy:8, rx:8, ry:2.5, fill:'#0a0612', opacity:0.5}, charG);
+  // legs
+  el('rect', {x:-3.5, y:-2, width:3, height:9, fill:'#1a1428'}, charG);
+  el('rect', {x:0.5, y:-2, width:3, height:9, fill:'#1a1428'}, charG);
+  // body
+  el('rect', {x:-5, y:-14, width:10, height:13, fill:'#d83b2f'}, charG);
+  // arms
+  el('rect', {x:-7, y:-13, width:2, height:8, fill:'#d83b2f'}, charG);
+  el('rect', {x:5, y:-13, width:2, height:8, fill:'#d83b2f'}, charG);
+  // head
+  el('circle', {cx:0, cy:-18, r:4.5, fill:'#a06850'}, charG);
+  // hair
+  el('path', {d:'M -4.5 -18 Q -4.5 -24 0 -24 Q 4.5 -24 4.5 -18 L 4.5 -16 L -4.5 -16 Z', fill:'#1a0e08'}, charG);
+  // bob animation
+  el('animateTransform', {attributeName:'transform', type:'translate', values:'0 0; 0 -1.5; 0 0', dur:'0.8s', repeatCount:'indefinite', additive:'sum'}, charG);
+
+  // ===== CARDS =====
+  var cards = [
+    {start:0.00, end:0.07, num:'sábado · 22h', title:'Você está no alto do morro.', text:'Lá embaixo, alguma coisa já começou. O ar do bairro inteiro já está vibrando antes de você sair de casa.'},
+    {start:0.10, end:0.21, num:'01 · a coisa começa no ar', title:'O som é o ar empurrado.', text:'Lá em baixo um cone gigante avança e recua. Cada empurrão é uma compressão. Cada recuo, uma rarefação. Mil vezes por segundo.'},
+    {start:0.24, end:0.35, num:'02 · ninguém viaja, mas chega', title:'O ar fica. Quem viaja é o padrão.', text:'As moléculas só balançam no lugar, empurrando a próxima. O que cruza o bairro é a forma da pressão. Por isso você sente sem precisar de vento.'},
+    {start:0.38, end:0.49, num:'03 · tamanho do grave', title:'Quanto mais grave, mais comprida.', text:'Um grave de 40 hertz tem oito metros e meio de comprimento de onda. Maior que aquela casa que você passou agora. Por isso ele atravessa.'},
+    {start:0.52, end:0.63, num:'04 · quem morre na esquina', title:'Onda longa contorna, onda curta esbarra.', text:'Aqui em cima só chega o tum-tum-tum. O agudo bateu nas paredes lá embaixo e perdeu o fôlego. O grave passou por cima do quarteirão inteiro.'},
+    {start:0.66, end:0.77, num:'05 · convocação', title:'O grave atravessou três ruas pra te chamar.', text:'Você já está dançando antes de chegar. O bairro é o que o paredão faz acontecer. Isso é física virando sociologia.'},
+    {start:0.80, end:0.90, num:'06 · saber sem nome', title:'Quem constrói também sabe física.',  text:'Quatro subwoofers de 18 polegadas. Doze baterias de caminhão. Gerador próprio. Quatro toneladas no engate. Conhecimento técnico denso, sem manual nem curso.'},
+    {start:0.93, end:1.00, num:'07 · o paredão', title:'A rua virou pista.', text:'Lei municipal: 70 decibéis. Aqui: 110. O trio elétrico do carnaval também passa de 110 e raramente é apreendido. A altura tem dono.'}
+  ];
+
+  var charY = 0, charX = 0;
+  var lastProgress = -1;
+  var currentCard = null;
+  var rafQueued = false;
+
+  function pathXAt(y){
+    if (y <= pathPts[0].y) return pathPts[0].x;
+    for (var i=0; i<pathPts.length-1; i++){
+      var a = pathPts[i], b = pathPts[i+1];
+      if (y >= a.y && y <= b.y){
+        var t = (y - a.y) / (b.y - a.y);
+        return a.x + (b.x - a.x) * t;
+      }
+    }
+    return pathPts[pathPts.length-1].x;
+  }
+
+  function update(){
+    rafQueued = false;
+    var maxScroll = wrap.scrollHeight - wrap.clientHeight;
+    var p = maxScroll > 0 ? Math.max(0, Math.min(1, wrap.scrollTop / maxScroll)) : 0;
+    if (p === lastProgress) return;
+    lastProgress = p;
+
+    // pan viewBox
+    var maxOff = H - STAGE_H;
+    var yOff = p * maxOff;
+    svg.setAttribute('viewBox', '0 '+yOff.toFixed(1)+' '+W+' '+STAGE_H);
+
+    // character position: roughly center of visible window, X follows path
+    var cY = yOff + STAGE_H * 0.5;
+    var cX = pathXAt(cY);
+    charG.setAttribute('transform', 'translate('+cX.toFixed(1)+' '+cY.toFixed(1)+')');
+
+    // card
+    var active = null;
+    for (var i=0; i<cards.length; i++){
+      if (p >= cards[i].start && p <= cards[i].end){ active = cards[i]; break; }
+    }
+    if (active !== currentCard){
+      if (active){
+        cardNum.textContent = active.num;
+        cardH3.textContent = active.title;
+        cardP.textContent = active.text;
+        card.classList.add('show');
+      } else {
+        card.classList.remove('show');
+      }
+      currentCard = active;
+    }
+
+    // bar
+    bar.style.height = (p*100).toFixed(1) + '%';
+    marker.style.top = 'calc('+(p*100).toFixed(1)+'% - 4px)';
+  }
+
+  wrap.addEventListener('scroll', function(){
+    if (!rafQueued){
+      rafQueued = true;
+      requestAnimationFrame(update);
+    }
+  });
+
+  // initial render
+  update();
+  // make sure first card shows
+  setTimeout(function(){
+    if (!currentCard){
+      cardNum.textContent = cards[0].num;
+      cardH3.textContent = cards[0].title;
+      cardP.textContent = cards[0].text;
+      card.classList.add('show');
+      currentCard = cards[0];
+    }
+  }, 60);
+})();
+</script>
