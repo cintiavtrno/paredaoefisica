@@ -766,7 +766,57 @@
         ctx.beginPath(); ctx.ellipse(cx1,H*.5+disp18,17,17,0,0,Math.PI*2);
         ctx.fillStyle='#3a2820'; ctx.fill();
         ctx.strokeStyle='rgba(244,196,48,0.5)'; ctx.lineWidth=1; ctx.setLineDash([3,3]);
-        ctx.beginPath(); ctx.moveTo(cx1+52,H*.5-20); ctx.lineTo(cx1+
+        ctx.beginPath(); ctx.moveTo(cx1+52,H*.5-20); ctx.lineTo(cx1+52,H*.5+20); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle='rgba(244,196,48,0.8)'; ctx.font='9px monospace'; ctx.textAlign='center';
+        ctx.fillText('18"  ±6cm  40Hz', cx1, H-5);
+        var cx2=W*.76, disp1=Math.sin(t*9)*2;
+        ctx.beginPath(); ctx.ellipse(cx2,H*.5+disp1,10,10,0,0,Math.PI*2);
+        ctx.fillStyle='#2a1816'; ctx.fill();
+        ctx.strokeStyle='rgba(216,59,47,0.8)'; ctx.lineWidth=1.5; ctx.stroke();
+        ctx.fillStyle='rgba(216,59,47,0.75)'; ctx.font='9px monospace';
+        ctx.fillText('1"  ±2mm  4kHz', cx2, H-5);
+        ctx.textAlign='left';
+        simAnim=requestAnimationFrame(frameSub);
+      } frameSub();
+    }
+
+    else if (type === 'decibel') {
+      var progress=0;
+      var levels=[
+        {label:'sussurro', db:20, color:'rgba(100,190,100,0.85)'},
+        {label:'conversa', db:60, color:'rgba(190,185,50,0.85)'},
+        {label:'tráfego', db:70, color:'rgba(230,160,40,0.85)'},
+        {label:'show/rock', db:110, color:'rgba(216,80,47,0.85)'},
+        {label:'paredão', db:115, color:'rgba(244,60,30,0.95)'}
+      ];
+      function frameDB() {
+        ctx.fillStyle='#060810'; ctx.fillRect(0,0,W,H);
+        progress=Math.min(1, progress+0.022);
+        var bw=Math.floor((W-24)/levels.length)-5, maxDB=140;
+        levels.forEach(function(lv,i){
+          var x=12+i*(bw+5);
+          var bh=((lv.db/maxDB)*(H-32))*progress;
+          var y=H-22-bh;
+          ctx.fillStyle=lv.color; ctx.fillRect(x,y,bw,bh);
+          ctx.fillStyle='rgba(255,255,255,0.75)'; ctx.font='9px monospace'; ctx.textAlign='center';
+          if(progress>0.75) ctx.fillText(lv.db,x+bw/2,y-3);
+          ctx.fillStyle='rgba(245,237,224,0.45)'; ctx.font='8px monospace';
+          ctx.fillText(lv.label,x+bw/2,H-5);
+        });
+        ctx.textAlign='left';
+        if(progress>0.45){
+          var ly=H-22-((70/maxDB)*(H-32));
+          ctx.setLineDash([4,3]); ctx.strokeStyle='rgba(244,196,48,0.55)'; ctx.lineWidth=1;
+          ctx.beginPath(); ctx.moveTo(8,ly); ctx.lineTo(W-8,ly); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle='rgba(244,196,48,0.65)'; ctx.font='8px monospace';
+          ctx.fillText('lei 70dB', W-54, ly-3);
+        }
+        if(progress<1) simAnim=requestAnimationFrame(frameDB);
+      } frameDB();
+    }
+  }
 
   card.addEventListener('click', function() {
     if (!currentCard) return;
